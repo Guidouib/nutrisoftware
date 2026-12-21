@@ -89,6 +89,9 @@ public static class DbInitializer
             PasswordHash = BCrypt.Net.BCrypt.HashPassword("Nutri2026", workFactor: 12),
             Rol = RolUsuario.Nutricionista,
             Activo = true,
+            // Sin esto el login la rechaza por correo sin confirmar, y nadie
+            // puede confirmar un buzon que no existe.
+            EmailVerificado = true,
             FechaCreacion = DateTime.UtcNow,
         };
 
@@ -125,7 +128,7 @@ public static class DbInitializer
                 PacienteId = pacientes[0].Id,
                 Fecha = hoy.AddMonths(-(pesosAna.Length - 1 - i)),
                 Peso = pesosAna[i],
-                Talla = i == 0 ? 1.62m : null,
+                Talla = i == 0 ? 162m : null, // en cm, como la captura el formulario
                 Cumplimiento = i < 2 ? 3 : 4,
                 Observaciones = i == 0 ? "Control inicial." : null,
                 FechaCreacion = DateTime.UtcNow,

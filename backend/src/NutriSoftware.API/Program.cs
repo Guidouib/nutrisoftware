@@ -42,7 +42,7 @@ if (!builder.Environment.IsDevelopment() && string.IsNullOrWhiteSpace(jwtSecret)
 {
     throw new InvalidOperationException(
         "Jwt__Secret no esta definido. Genera uno de 32+ caracteres y cargalo " +
-        "como variable de entorno antes de desplegar. Ver DEPLOY.md.");
+        "como variable de entorno antes de desplegar. Ver docs/DEPLOY.md.");
 }
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

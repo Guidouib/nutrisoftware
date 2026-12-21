@@ -182,7 +182,7 @@ export default function AlimentosPage() {
   const onCreatePlatillo = (data: PlatilloForm) => {
     if (platIngredientes.length === 0) return
     const nuevo: Platillo = {
-      id: `pl_${Date.now()}`,
+      id: `pl_${crypto.randomUUID()}`,
       nombre: data.nombre,
       descripcion: data.descripcion,
       ingredientes: platIngredientes,

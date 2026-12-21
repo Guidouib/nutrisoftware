@@ -41,6 +41,38 @@ function useDashboardStats() {
   })
 }
 
+interface CitaHoy {
+  id: string
+  pacienteNombre: string
+  fechaHora: string
+  tipoConsulta: string
+  modalidad: string
+  estado: string
+  duracionMinutos: number
+}
+
+/** Citas del día local. El API filtra por mes; el día se recorta acá para
+ *  respetar la zona horaria del navegador y no la del servidor. */
+function useCitasHoy() {
+  return useQuery({
+    queryKey: ['dashboard', 'citas-hoy'],
+    queryFn: async () => {
+      const hoy = new Date()
+      const { data } = await api.get<CitaHoy[]>('/citas', {
+        params: { mes: hoy.getMonth() + 1, anio: hoy.getFullYear() },
+      })
+      return data
+        .filter(c => new Date(c.fechaHora).toDateString() === hoy.toDateString())
+        .filter(c => c.estado !== 'Cancelada')
+        .sort((a, b) => a.fechaHora.localeCompare(b.fechaHora))
+    },
+    staleTime: 60_000,
+  })
+}
+
+const TIPO_CITA: Record<string, string> = { PrimeraVez: 'Primera vez', Seguimiento: 'Seguimiento', Control: 'Control' }
+const FMT_HORA = new Intl.DateTimeFormat('es-PE', { hour: '2-digit', minute: '2-digit' })
+
 /* ─────────────────────────────────────────────
    HELPERS
    ───────────────────────────────────────────── */
@@ -60,6 +92,7 @@ export default function DashboardPage() {
   const firstName = useAuthStore(s => s.user?.nombreCompleto?.split(' ')[0] ?? 'Nutricionista')
   const { data = EMPTY_STATS, isPending } = useDashboardStats()
   const now = useMemo(() => new Date(), [])
+  const { data: citasHoy = [] } = useCitasHoy()
 
   const metrics = [
     { icon: <IcoCal />, tint: 'bg-blue-50 text-blue-600', value: data.citasHoy, label: 'Citas hoy', hint: data.citasHoy === 0 ? 'Sin citas programadas' : `${data.citasHoy} programadas`, to: '/citas' },
@@ -109,6 +142,36 @@ export default function DashboardPage() {
             className="flex-1"
             action={<LinkBtn label="Ver agenda" onClick={() => nav('/citas')} />}
           >
+            {citasHoy.length > 0 ? (
+              <ul className="divide-y divide-slate-100">
+                {citasHoy.map(c => (
+                  <li key={c.id}>
+                    <button
+                      onClick={() => nav('/citas')}
+                      className="flex w-full items-center gap-4 px-5 py-4 text-left transition-colors hover:bg-slate-50"
+                    >
+                      <span className="w-14 shrink-0 text-sm font-semibold tabular-nums text-slate-900">
+                        {FMT_HORA.format(new Date(c.fechaHora))}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-slate-900">{c.pacienteNombre}</span>
+                        <span className="block text-xs text-slate-500">
+                          {TIPO_CITA[c.tipoConsulta] ?? c.tipoConsulta} · {c.duracionMinutos} min
+                        </span>
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                          c.modalidad === 'Virtual' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {c.modalidad}
+                      </span>
+                      <IcoChevron />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
             <EmptyState
               art={<AgendaArt />}
               title="No hay citas programadas para hoy"
@@ -122,6 +185,7 @@ export default function DashboardPage() {
                 </button>
               }
             />
+            )}
           </Card>
 
           <Card title="Actividad reciente" subtitle="Resumen de tu actividad más reciente" icon={<IcoActivity />}>

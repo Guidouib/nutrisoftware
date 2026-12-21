@@ -68,7 +68,9 @@ type ViewMode = 'mes' | 'semana' | 'dia'
 
 /* ═══════════════════════════════════════════════ */
 export default function CitasPage() {
-  const today = new Date()
+  // Fijo durante la vida del componente: un `new Date()` en cada render
+  // cambia en cada pasada y rompe la memoizacion de las vistas derivadas.
+  const [today] = useState(() => new Date())
   const [citas, setCitas]           = useState<Cita[]>([])
   const [pacientes, setPacientes]   = useState<Paciente[]>([])
   const [viewMode, setViewMode]     = useState<ViewMode>('mes')
@@ -87,7 +89,7 @@ export default function CitasPage() {
   const month = currentDate.getMonth()
 
   const fetchCitas = useCallback(() => {
-    citasService.getAll(month + 1, year).then(setCitas).catch(console.error)
+    citasService.getAll(month + 1, year).then(data => setCitas(data)).catch(console.error)
   }, [year, month])
 
   useEffect(() => { fetchCitas() }, [fetchCitas])
@@ -122,7 +124,7 @@ export default function CitasPage() {
       d.setDate(monday.getDate() + i)
       return d
     })
-  }, [selectedDay])
+  }, [selectedDay, today])
 
   /* ── Upcoming ── */
   const upcoming = useMemo(() =>
@@ -130,7 +132,7 @@ export default function CitasPage() {
       .filter(c => c.estado === 'programada' && new Date(c.fecha) > today)
       .sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime())
       .slice(0, 5),
-    [citas])
+    [citas, today])
 
   /* ── Navigate months ── */
   const prevMonth = () => setCurrentDate(new Date(year, month - 1, 1))

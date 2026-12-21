@@ -2,6 +2,22 @@
 
 > **La herramienta integral para nutricionistas que quieren ahorrar tiempo y brindar un servicio 100% profesional.**
 
+> **Nota (diciembre 2026):** este documento nació como plan previo al desarrollo.
+> Se actualizó para reflejar lo que realmente se construyó: las secciones
+> técnicas (stack, base de datos, módulos, seguridad, despliegue y cronograma)
+> marcan qué está hecho, qué cambió respecto del plan y qué sigue pendiente.
+> Las secciones de negocio (15–17) siguen siendo proyecciones.
+
+### Estado de implementación — resumen
+
+| Área | Estado |
+|------|--------|
+| 14 módulos clínicos | ✅ Implementados de punta a punta (frontend + API + PostgreSQL) |
+| Módulo extra: **Consumo** (recordatorio 24 h) | ✅ Agregado — no estaba en el plan original |
+| Fase 5 — Portal del paciente | ⏳ Pendiente (el rol `Paciente` existe en el modelo, sin pantallas) |
+| Fase 6 — SaaS | 🟡 Parcial: suscripción con vencimiento, prueba gratuita y tope de 50 pacientes; cobro **manual** (sin Stripe / Mercado Pago), sin panel de administración |
+| Despliegue | ✅ Demo en Neon + Render + Netlify (planes gratuitos) con CI en GitHub Actions |
+
 ---
 
 ## 📑 Tabla de Contenidos
@@ -39,14 +55,15 @@
 - ✅ Crea planes de dieta semanales personalizados por tiempo de comida
 - ✅ Exporta dietas y reportes en formato PDF profesional
 - ✅ Hace seguimiento y monitoreo del progreso del paciente
-- ✅ Portal del paciente para acceso directo a su plan nutricional
+- ✅ Registra el consumo declarado (recordatorio de 24 h) y calcula 22 nutrientes
+- ⏳ Portal del paciente para acceso directo a su plan nutricional *(pendiente)*
 
 ### Datos generales del proyecto
 
 | Aspecto | Detalle |
 |---------|---------|
 | **Tipo de aplicación** | Web (SaaS) |
-| **Tecnología principal** | .NET 8 + React + TypeScript |
+| **Tecnología principal** | .NET 10 + React 19 + TypeScript *(el plan decía .NET 8)* |
 | **Arquitectura** | Clean Architecture + REST API + SPA |
 | **Base de datos** | PostgreSQL |
 | **Duración estimada** | 36 semanas (~9 meses) |
@@ -106,6 +123,18 @@ El corazón del sistema se alimenta de tres bases de datos nutricionales reconoc
 - Creados directamente por el nutricionista
 - Cantidad ilimitada
 - Útil para platillos propios o alimentos regionales no incluidos en las bases
+
+### Estado real de las fuentes
+
+| Fuente | En el sistema |
+|--------|---------------|
+| TPCA | ✅ **1.870 alimentos con 22 nutrientes**, importados desde un recurso embebido (`Infrastructure/Data/Seed/tpca-alimentos.json`). Importación idempotente al arrancar |
+| SMAE | 🟡 Solo 8 alimentos de muestra; el constructor de dietas permite capturar en **intercambios** con gramos por intercambio SMAE |
+| USDA | 🟡 Solo 10 alimentos de muestra; **no** hay integración con la API de FoodData Central |
+| Personalizados | ✅ Alta y baja por nutricionista (`POST/DELETE /api/alimentos`) |
+
+Un nutriente sin dato en la tabla se trata como **"sin dato", nunca como cero**:
+los totales informan cuántos ítems quedaron fuera de cada suma.
 
 ### Cómo funciona el cálculo automático
 
@@ -193,81 +222,165 @@ Razones fundamentadas:
    ║   CLIENTE      ║            ║    SERVIDOR      ║
    ║   (Navegador)  ║◄──HTTPS───►║    (Backend)     ║
    ║                ║   JSON     ║                  ║
-   ║   React SPA    ║            ║   .NET 8 API    ║
+   ║   React SPA    ║            ║   .NET 10 API   ║
    ╚════════════════╝            ╚════════╤═════════╝
                                           │
-                                 ┌────────┼────────┐
-                                 ▼        ▼        ▼
-                           ┌────────┐ ┌──────┐ ┌────────┐
-                           │Postgre │ │Redis │ │  S3 /  │
-                           │  SQL   │ │Cache │ │  Blob  │
-                           └────────┘ └──────┘ └────────┘
+                                          ▼
+                                    ┌────────────┐
+                                    │ PostgreSQL │  ← datos + PDFs (bytea)
+                                    └────────────┘
+```
+
+> **Cambio respecto del plan:** no se usa Redis ni S3/Blob. Los PDFs
+> generados (~54 KB cada uno) se guardan como bytes en PostgreSQL
+> (`PdfsGenerados.Contenido`) y se descargan con el token por
+> `/api/reportes/{id}/descargar`. Redis y almacenamiento externo quedan
+> para cuando el volumen lo justifique.
+
+### Estructura real del backend
+
+```
+backend/
+├── src/
+│   ├── NutriSoftware.Domain/          entidades, enums, interfaces
+│   ├── NutriSoftware.Application/     Features/ (MediatR), DTOs, reglas puras
+│   ├── NutriSoftware.Infrastructure/  EF Core, repositorios, JWT, BCrypt, QuestPDF, SMTP
+│   └── NutriSoftware.API/             controladores, middleware, filtro de suscripción
+└── tests/NutriSoftware.Tests/         xUnit
 ```
 
 ---
 
 ## 🛠️ 6. Stack Tecnológico
 
+Leyenda: ✅ en uso · 🔄 cambió respecto del plan · ❌ no se adoptó
+
 ### Frontend
 
-| Tecnología | Propósito |
-|-----------|-----------|
-| React 18 | Librería de componentes UI |
-| TypeScript | Tipado estático |
-| Vite | Build tool moderno y rápido |
-| TailwindCSS | Framework de estilos utilitario |
-| Shadcn/UI | Componentes UI accesibles |
-| Recharts | Gráficos interactivos |
-| React Hook Form + Zod | Formularios y validaciones |
-| TanStack Query | Manejo de datos del servidor |
-| Zustand | Estado global del cliente |
+| Tecnología | Propósito | Estado |
+|-----------|-----------|--------|
+| React 19 | Librería de componentes UI | 🔄 el plan decía React 18 |
+| TypeScript 6 | Tipado estático | ✅ |
+| Vite 8 | Build tool moderno y rápido | ✅ |
+| TailwindCSS v4 | Framework de estilos utilitario | ✅ |
+| Design system propio (`src/components/ui/`) | Componentes UI | 🔄 reemplaza a Shadcn/UI, que no se instaló |
+| Recharts 3 | Gráficos interactivos | ✅ |
+| React Hook Form + Zod 4 | Formularios y validaciones | ✅ |
+| TanStack Query 5 | Manejo de datos del servidor | ✅ |
+| Zustand 5 | Estado global del cliente | ✅ |
+| React Router 7 · Axios · Lucide | Rutas, HTTP, íconos | ✅ agregados |
+| Vitest | Pruebas unitarias de los cálculos clínicos | ✅ agregado |
 
 ### Backend
 
-| Tecnología | Propósito |
-|-----------|-----------|
-| .NET 8 + C# | Framework principal del backend |
-| Web API | API REST |
-| Entity Framework Core | ORM para base de datos |
-| AutoMapper | Mapeo entre DTOs y entidades |
-| FluentValidation | Validación de inputs |
-| MediatR | Patrón Mediator para CQRS |
-| Serilog | Sistema de logs estructurados |
-| Swagger / OpenAPI | Documentación de la API |
-| QuestPDF | Generación de PDFs profesionales |
+| Tecnología | Propósito | Estado |
+|-----------|-----------|--------|
+| .NET 10 + C# | Framework principal del backend | 🔄 el plan decía .NET 8 |
+| ASP.NET Core Web API | API REST | ✅ |
+| Entity Framework Core 10 + Npgsql | ORM para base de datos | ✅ |
+| AutoMapper | Mapeo entre DTOs y entidades | ❌ el mapeo se hace a mano en los handlers |
+| FluentValidation | Validación de inputs | 🟡 paquete referenciado, sin validadores todavía; la validación vive en Zod (frontend) y en los handlers |
+| MediatR | Patrón Mediator para CQRS | ✅ |
+| Serilog | Sistema de logs estructurados | ✅ |
+| Swagger / OpenAPI | Documentación de la API | ✅ (solo en Development) |
+| QuestPDF | Generación de PDFs profesionales | ✅ |
+| xUnit | Pruebas del backend | ✅ agregado |
 
 ### Base de Datos y Almacenamiento
 
-| Tecnología | Propósito |
-|-----------|-----------|
-| PostgreSQL | Base de datos relacional principal |
-| Redis | Caché en memoria |
-| AWS S3 / Azure Blob | Almacenamiento de fotos y PDFs |
+| Tecnología | Propósito | Estado |
+|-----------|-----------|--------|
+| PostgreSQL 16 | Base de datos relacional principal (y PDFs) | ✅ |
+| Redis | Caché en memoria | ❌ no se usa |
+| AWS S3 / Azure Blob | Almacenamiento de fotos y PDFs | ❌ PDFs en PostgreSQL |
 
 ### Autenticación y Seguridad
 
-| Tecnología | Propósito |
-|-----------|-----------|
-| JWT | Tokens de autenticación |
-| Refresh Tokens | Sesiones de larga duración |
-| BCrypt | Hash de contraseñas |
-| HTTPS / TLS 1.3 | Cifrado de comunicación |
+| Tecnología | Propósito | Estado |
+|-----------|-----------|--------|
+| JWT (15 min) | Tokens de autenticación | ✅ |
+| Refresh Tokens (7 días) | Sesiones de larga duración | ✅ |
+| BCrypt (cost 12) | Hash de contraseñas | ✅ |
+| Verificación de correo por SMTP | Alta de cuentas | ✅ agregado |
+| HTTPS / TLS | Cifrado de comunicación | ✅ lo provee el hosting |
 
 ### Infraestructura
 
-| Tecnología | Propósito |
-|-----------|-----------|
-| Docker + Docker Compose | Contenedores |
-| Azure App Service / AWS EC2 | Hosting del backend |
-| Vercel / Azure Static Web Apps | Hosting del frontend |
-| CloudFlare | CDN y protección DDoS |
-| GitHub Actions | CI/CD automático |
+| Tecnología | Propósito | Estado |
+|-----------|-----------|--------|
+| Docker + Docker Compose | Contenedores (Postgres local, imagen del API) | ✅ |
+| Render (Docker) | Hosting del backend | 🔄 en lugar de Azure / AWS |
+| Netlify | Hosting del frontend | 🔄 en lugar de Vercel / Azure |
+| Neon | PostgreSQL gestionado | ✅ agregado |
+| CloudFlare | CDN y protección DDoS | ❌ no configurado |
+| GitHub Actions + Dependabot | CI (build, test, auditoría, imagen Docker) | ✅ |
 
 ---
 
 ## 🗄️ 7. Base de Datos
 
-### Esquema general (PostgreSQL)
+### Esquema implementado (PostgreSQL, EF Core)
+
+Es el que existe hoy en las migraciones de `NutriSoftware.Infrastructure`:
+
+```sql
+-- USUARIOS Y AUTENTICACIÓN
+Usuarios        (Id, Email, PasswordHash, Rol, Activo, EmailVerificado,
+                 TokenVerificacion, TokenVerificacionExpira, FechaCreacion)
+RefreshTokens   (Id, UsuarioId, Token, Expira, ...)
+Nutricionistas  (Id, UsuarioId, Nombres, Apellidos, Especialidad, Telefono,
+                 NumeroColegiatura, FotoUrl,
+                 SuscripcionHasta, SuscripcionSuspendida, NotaSuscripcion)
+Pacientes       (Id, NutricionistaId, UsuarioId?, Nombres, Apellidos,
+                 FechaNacimiento, Sexo, Email, Telefono, Dni, Direccion,
+                 FotoUrl, Notas, PesoObjetivo, Activo)
+
+-- CITAS
+Citas           (Id, PacienteId, NutricionistaId, FechaHora, TipoConsulta,
+                 Modalidad, Estado, DuracionMinutos, Notas)
+
+-- ALIMENTOS
+Alimentos       (Id, Nombre, Fuente, Categoria, Energia, Proteinas, Grasas,
+                 Carbohidratos, Fibra, MicronutrientesJson,
+                 EsPersonalizado, NutricionistaId?)
+
+-- EVALUACIONES: una sola tabla para los 7 tipos
+Evaluaciones    (Id, PacienteId, Tipo, Fecha, DatosJson jsonb,
+                 Diagnostico, Prescripcion)
+                 -- Tipo: Antropometria | Nino | Adolescente | Embarazada
+                 --       | Bioquimica | Clinica | Adulto
+
+-- DIETAS
+Dietas          (Id, PacienteId, Nombre, Fecha, CaloriasObjetivo,
+                 ProteinasObjetivo, CarbohidratosObjetivo, GrasasObjetivo,
+                 ModoIntercambios)
+DiasDieta       (Id, DietaId, DiaSemana)
+TiemposComida   (Id, DiaDietaId, Nombre, AlimentosJson, TotalesJson, Orden)
+
+-- CONSUMO (recordatorio de 24 h) — agregado, no estaba en el plan
+RegistrosConsumo(Id, PacienteId, NutricionistaId, Fecha, Titulo, Observaciones)
+ItemsConsumo    (Id, RegistroConsumoId, TiempoComida, Orden, AlimentoId,
+                 NombreAlimento, Gramos, ComposicionJson, OrigenAlimento)
+                 -- la composición se congela: corregir la tabla no altera
+                 -- recordatorios ya tomados
+
+-- SEGUIMIENTO
+Seguimientos    (Id, PacienteId, Fecha, Peso, Talla, MedidasJson,
+                 Cumplimiento, Observaciones)
+
+-- DOCUMENTOS
+PdfsGenerados   (Id, PacienteId, DietaId?, Tipo, NombreArchivo,
+                 Contenido bytea, TamanioBytes, Fecha)
+```
+
+**Diferencias con el esquema original (abajo):** las siete tablas de
+evaluación se unificaron en `Evaluaciones` (discriminada por `Tipo`, datos
+en `jsonb`: cambiar un formulario no exige migrar), `Platillo` no se
+persiste todavía, el PDF guarda bytes en vez de `url_archivo`, y se
+agregaron `RefreshTokens`, `RegistrosConsumo` / `ItemsConsumo` y los campos
+de suscripción y verificación de correo.
+
+### Esquema original del plan (referencia)
 
 ```sql
 -- USUARIOS Y AUTENTICACIÓN
@@ -320,24 +433,27 @@ PdfGenerado          (id, paciente_id, tipo, url_archivo, fecha)
 
 ## 📦 8. Módulos del Sistema
 
-NutriSoftware está compuesto por 14 módulos integrados que cubren el 100% del flujo de trabajo clínico:
+NutriSoftware está compuesto por 14 módulos integrados que cubren el flujo de trabajo clínico, más el módulo de Consumo agregado durante el desarrollo:
 
-| N° | Módulo | Descripción |
-|----|--------|-------------|
-| 1 | 🔐 Acceso al Sistema | Login seguro con usuario y contraseña. Roles diferenciados |
-| 2 | 🏠 Dashboard / Inicio | Resumen del día, citas próximas, accesos rápidos |
-| 3 | 📅 Registro de Citas | Calendario mensual y semanal para organizar consultas |
-| 4 | 🍎 Buscador de Alimentos | Búsqueda en TPCA, SMAE y USDA con cálculo automático |
-| 5 | 📏 Antropometría ISAK | Niveles 1 al 4. Diagnóstico, somatotipo y gráficos |
-| 6 | 👶 Evaluación Niños | Para 0 a 11 años. Diagnóstico OMS automático |
-| 7 | 🧑 Evaluación Adolescentes | Para 12 a 17 años. Ajuste por etapa puberal |
-| 8 | 🤰 Evaluación Embarazadas | IMC pregestacional, ganancia de peso, prescripción |
-| 9 | 🧪 Bioquímica Nutricional | Interpretación automática de exámenes de laboratorio |
-| 10 | 🩺 Evaluación Clínica | Signos y síntomas con criterios estandarizados |
-| 11 | 👤 Evaluación Adulto | Presencial y virtual. Diagnóstico + prescripción |
-| 12 | 📈 Seguimiento y Monitoreo | Evolución del paciente consulta a consulta |
-| 13 | 🥗 Creación de Dieta | Constructor día a día (7 días). Intercambios |
-| 14 | 📄 Exportación PDF | Dieta semanal en formato PDF profesional |
+| N° | Módulo | Descripción | Estado |
+|----|--------|-------------|--------|
+| 1 | 🔐 Acceso al Sistema | Login, registro con verificación de correo, JWT + refresh | ✅ · ⏳ recuperación de contraseña |
+| 2 | 🏠 Dashboard / Inicio | Resumen del día, citas próximas, accesos rápidos | ✅ · ⏳ notificaciones |
+| 3 | 📅 Registro de Citas | Calendario mes / semana / día, presencial o virtual | ✅ · ⏳ recordatorios automáticos |
+| 4 | 🍎 Buscador de Alimentos | TPCA completa + muestras SMAE/USDA, personalizados | ✅ · 🟡 platillos sin persistir |
+| 5 | 📏 Antropometría ISAK | Niveles, IMC, % grasa, somatotipo y somatocarta | ✅ · ⏳ fotografía |
+| 6 | 👶 Evaluación Niños | Z-scores OMS con método LMS y curvas | ✅ · 🟡 tabla LMS abreviada |
+| 7 | 🧑 Evaluación Adolescentes | Estadio de Tanner, requerimientos | ✅ |
+| 8 | 🤰 Evaluación Embarazadas | IMC pregestacional, ganancia IOM 2009, altura uterina | ✅ |
+| 9 | 🧪 Bioquímica Nutricional | Interpretación con semáforo | ✅ |
+| 10 | 🩺 Evaluación Clínica | Checklist de signos y posibles deficiencias | ✅ |
+| 11 | 👤 Evaluación Adulto | Presencial y virtual, diagnóstico + prescripción | ✅ |
+| 12 | 📈 Seguimiento y Monitoreo | Línea de tiempo y gráficas de evolución | ✅ |
+| 13 | 🥗 Creación de Dieta | Constructor de 7 días, intercambios SMAE, autoguardado | ✅ · ⏳ drag & drop |
+| 14 | 📄 Exportación PDF | QuestPDF con logo, color y notas; guardado en el expediente | ✅ · ⏳ envío por email (501) |
+| 15 | 🍽️ Consumo *(nuevo)* | Recordatorio de 24 h, 22 nutrientes, hierro hemo / no hemo | ✅ |
+
+Leyenda: ✅ hecho · 🟡 parcial · ⏳ pendiente
 
 ### Detalle de funcionalidades por módulo
 
@@ -479,6 +595,11 @@ LOGIN
 
 ## 👥 10. Roles de Usuario
 
+> **Estado:** el enum `RolUsuario` tiene los tres roles, pero hoy solo el
+> **Nutricionista** tiene interfaz. El portal del paciente (Fase 5) y el panel
+> de administración están pendientes; las suscripciones se administran con
+> `scripts/suscripciones.ps1`.
+
 ### 👨‍⚕️ Rol: Nutricionista (Usuario Principal)
 
 - Gestión completa de pacientes
@@ -551,7 +672,29 @@ LOGIN
 
 ## 🔒 12. Seguridad y Cumplimiento
 
-### Capas de seguridad
+### Estado real
+
+| Control | Estado |
+|---------|--------|
+| HTTPS | ✅ lo provee Render / Netlify |
+| Rate limiting en autenticación (10 req / ventana por IP) | ✅ |
+| JWT 15 min + refresh token 7 días | ✅ |
+| BCrypt cost 12 | ✅ |
+| CORS restringido al frontend | ✅ |
+| Aislamiento por nutricionista (multi-tenant) | ✅ cada consulta se filtra por el usuario autenticado |
+| Filtro de suscripción vencida | ✅ |
+| Arranque bloqueado sin secreto JWT en producción | ✅ |
+| Prevención de SQL injection | ✅ EF Core parametrizado |
+| Headers de seguridad (CSP, X-Frame-Options…) | ⏳ |
+| Bloqueo tras intentos fallidos | ⏳ |
+| 2FA | ⏳ |
+| Autorización por roles en endpoints | ⏳ (hoy solo existe un rol con interfaz) |
+| Auditoría de acciones | ⏳ solo logs de Serilog |
+| CloudFlare / WAF | ⏳ |
+
+Lo que falta para atender pacientes reales está en [PRODUCCION.md](PRODUCCION.md).
+
+### Capas de seguridad (plan original)
 
 #### 1. Red
 - HTTPS obligatorio con TLS 1.3
@@ -596,6 +739,18 @@ LOGIN
 ---
 
 ## 🚀 13. Arquitectura de Despliegue
+
+### Despliegue actual (demo)
+
+```
+  Navegador ──► Netlify (React SPA) ──/api/*──► Render (API .NET en Docker) ──► Neon (PostgreSQL)
+```
+
+Todo en planes gratuitos; paso a paso en [DEPLOY.md](DEPLOY.md). La base va
+en Neon porque el Postgres gratuito de Render vence a los 30 días. El servicio
+gratuito de Render duerme a los 15 min de inactividad.
+
+### Arquitectura objetivo (plan original, para escalar)
 
 ```
                        INTERNET
@@ -664,7 +819,18 @@ FASE 5 — Portal del paciente  Sem. 26 – 30   (5 semanas)
 FASE 6 — SaaS y lanzamiento   Sem. 31 – 36   (6 semanas)
 ```
 
-### Detalle por fase
+### Avance real
+
+| Fase | Estado |
+|------|--------|
+| 1 — Fundamentos | ✅ (sin Figma: el diseño se hizo directamente en código) |
+| 2 — Módulos base | ✅ · 🟡 SMAE/USDA solo con muestras, platillos sin persistir, foto de paciente sin carga |
+| 3 — Evaluaciones | ✅ · 🟡 tablas OMS abreviadas |
+| 4 — Adulto y dietas | ✅ · ⏳ drag & drop |
+| 5 — Portal del paciente | ⏳ no iniciada |
+| 6 — SaaS y lanzamiento | 🟡 seguimiento ✅, suscripción con cobro manual ✅, CI ✅, demo desplegada ✅ · ⏳ Stripe / Mercado Pago, panel admin, pruebas de carga |
+
+### Detalle por fase (plan original)
 
 #### Fase 1 — Fundamentos y Arquitectura (Semanas 1–4)
 - Configuración del repositorio Git

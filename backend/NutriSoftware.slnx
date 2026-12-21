@@ -5,4 +5,7 @@
     <Project Path="src/NutriSoftware.Domain/NutriSoftware.Domain.csproj" />
     <Project Path="src/NutriSoftware.Infrastructure/NutriSoftware.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NutriSoftware.Tests/NutriSoftware.Tests.csproj" />
+  </Folder>
 </Solution>

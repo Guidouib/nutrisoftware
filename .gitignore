@@ -4,6 +4,9 @@ backend/**/obj/
 backend/**/*.user
 backend/**/*.suo
 backend/.vs/
+backend/**/TestResults/
+*.trx
+coverage/
 
 # Entity Framework
 # Las migraciones NO se ignoran: son codigo fuente. Sin ellas en el repo, la
@@ -14,6 +17,8 @@ backend/.vs/
 frontend/node_modules/
 frontend/dist/
 frontend/.env.local
+frontend/.env.*.local
+frontend/coverage/
 
 # Env files (secrets)
 **/.env
@@ -28,9 +33,27 @@ frontend/.env.local
 NutriCAP.xlsm
 *.xlsm
 
+# Editores y herramientas locales
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+# Configuracion local de Claude Code (permisos de la maquina de cada uno)
+.claude/settings.local.json
+
+# Logs
+*.log
+logs/
+
+# Capturas y mockups de trabajo de la raiz. Las capturas del README van en
+# docs/screenshots/, que si se versiona.
+/*.png
+/*.jpg
+
 # OS
 .DS_Store
 Thumbs.db
+desktop.ini
 
 # Respaldos de la base: contienen datos de pacientes, nunca al repositorio
 scripts/respaldos/

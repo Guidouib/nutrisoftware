@@ -12,8 +12,12 @@ export default function VerificarPage() {
   const [params] = useSearchParams()
   const token = params.get('token') ?? ''
 
-  const [estado, setEstado] = useState<Estado>('verificando')
-  const [mensaje, setMensaje] = useState('')
+  // Sin token no hay nada que canjear: el error se conoce desde el primer
+  // render y no hace falta un setState dentro del efecto.
+  const [estado, setEstado] = useState<Estado>(token ? 'verificando' : 'error')
+  const [mensaje, setMensaje] = useState(
+    token ? '' : 'El enlace no trae ningún código de verificación.'
+  )
 
   // El token es de un solo uso: en desarrollo, StrictMode monta el efecto dos
   // veces y el segundo intento fallaria sobre un token ya consumido.
@@ -22,12 +26,7 @@ export default function VerificarPage() {
   useEffect(() => {
     if (yaIntentado.current) return
     yaIntentado.current = true
-
-    if (!token) {
-      setEstado('error')
-      setMensaje('El enlace no trae ningún código de verificación.')
-      return
-    }
+    if (!token) return
 
     api
       .post('/auth/verificar', { token })
